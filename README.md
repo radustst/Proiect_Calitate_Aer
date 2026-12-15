@@ -38,7 +38,7 @@ Aplicația rulează online, fără instalare: apăsați „🚀 Generează Predi
 Web app that forecasts **PM2.5 air pollution for the next 24 hours** for any city. It pulls real hourly air-quality data (Copernicus CAMS via Open-Meteo) and real weather forecasts, trains a **Random Forest** regressor on ~90 days of history, and shows the forecast in an interactive Streamlit dashboard.
 
 - **Data pipeline:** Open-Meteo Air Quality, Weather and Geocoding APIs (no API keys needed), with an offline fallback
-- **Model:** Random Forest on 9 weather and time features plus 2 features from past PM2.5 values (same hour yesterday, previous-day average), all known at prediction time, evaluated with a **chronological train/test split** (no shuffling of time-series data) and compared against simple baselines (training mean, 24-hour persistence)
+- **Model:** Random Forest on 9 weather and time features plus 2 features from past PM2.5 values (same hour yesterday, previous-day average), all known at prediction time, evaluated with a **chronological train/test split** (no shuffling of time-series data) and compared against simple baselines (training mean, 24-hour persistence); it beats both, with test RMSE 15.49 vs 16.24 µg/m³ for 24-hour persistence
 - **Engineering:** pytest test suite, GitHub Actions CI on Python 3.10–3.12, CodeQL, Docker
 - **Team project** of three students: data collection (Antonio Berciu), ML model, testing & docs (Radu Munteanu), dashboard (Silviu Roman); see [Team](#-echipa)
 
@@ -274,15 +274,20 @@ Proiect_Calitate_Aer/
 
 </div>
 
-### 📏 Rezultate pe setul de test (București, ~90 de zile de date orare, ultimele 20% din ore)
+### 📏 Rezultate pe setul de test (București, ~90 de zile de date orare, ultimele 20% din ore = 425 de ore)
 
 | Model | RMSE (μg/m³) | MAE (μg/m³) |
 |-------|-------------|-------------|
-| **Random Forest** | **17.09** | **11.80** |
-| Baseline: media din antrenare | 20.88 | 15.21 |
-| Baseline: persistență 24h (aceeași oră, ziua anterioară) | 16.24 | 12.25 |
+| **Random Forest (meteo + PM2.5 din ziua anterioară)** | **15.49** | **11.57** |
+| Random Forest doar cu meteo și timp (versiunea anterioară) | 17.09 | 11.80 |
+| Baseline: persistență 24h (aceeași oră, ziua anterioară) | 16.24 | 12.19 |
+| Baseline: media din antrenare | 20.94 | 15.25 |
 
-Modelul bate clar media constantă și are cea mai mică eroare medie absolută (MAE), dar are un RMSE ușor mai mare decât persistența 24h: greșește mai mult la vârfurile de poluare. Modelul folosește acum doar vremea și ora; următorul pas planificat este adăugarea valorilor PM2.5 din orele anterioare ca features. Cifrele se schimbă la fiecare reantrenare, pe măsură ce se actualizează datele.
+- Modelul bate ambele baseline-uri: RMSE cu ~5% mai mic decât persistența 24h și cu ~26% mai mic decât media constantă.
+- Adăugarea valorilor PM2.5 anterioare a redus RMSE de la 17.09 la 15.49; `pm25_lag_24h` a devenit cel mai important feature.
+- R² pe test este 0.36, față de 0.97 pe antrenare: modelul face overfitting, iar PM2.5 la 24h distanță rămâne greu de prezis doar din vreme. Pași următori: limitarea adâncimii arborilor și validare pe mai multe ferestre de timp.
+
+Cifrele se schimbă la fiecare reantrenare, pe măsură ce se actualizează datele.
 
 ---
 
