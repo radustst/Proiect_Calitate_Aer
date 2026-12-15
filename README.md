@@ -274,6 +274,16 @@ Proiect_Calitate_Aer/
 
 </div>
 
+### 📏 Rezultate pe setul de test (București, ~90 de zile de date orare, ultimele 20% din ore)
+
+| Model | RMSE (μg/m³) | MAE (μg/m³) |
+|-------|-------------|-------------|
+| **Random Forest** | **17.09** | **11.80** |
+| Baseline: media din antrenare | 20.88 | 15.21 |
+| Baseline: persistență 24h (aceeași oră, ziua anterioară) | 16.24 | 12.25 |
+
+Modelul bate clar media constantă și are cea mai mică eroare medie absolută (MAE), dar are un RMSE ușor mai mare decât persistența 24h: greșește mai mult la vârfurile de poluare. Modelul folosește acum doar vremea și ora; următorul pas planificat este adăugarea valorilor PM2.5 din orele anterioare ca features. Cifrele se schimbă la fiecare reantrenare, pe măsură ce se actualizează datele.
+
 ---
 
 ## 📊 Categorii Calitate Aer (EPA)
