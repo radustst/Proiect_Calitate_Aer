@@ -6,6 +6,7 @@ Funcționalități:
 - Antrenare model Random Forest
 - Evaluare performanță model
 - Predicție PM2.5 pentru următoarele 24h
+- Features din valorile PM2.5 anterioare (lag 24h), cunoscute la momentul predicției
 - Salvare/încărcare model
 """
 
@@ -17,8 +18,12 @@ from sklearn.preprocessing import StandardScaler
 import joblib
 import os
 from datetime import datetime, timedelta
-from typing import Tuple, Dict, List
+from typing import Tuple, Dict, List, Optional
 import json
+
+# Features construite din istoricul PM2.5. Pentru o predicție la ora t (cel mult
+# 24h în viitor), valorile de la t-24h și din ziua dinaintea ei sunt deja măsurate.
+LAG_FEATURES = ['pm25_lag_24h', 'pm25_mean_prev_day']
 
 
 class PM25Predictor:
@@ -31,8 +36,46 @@ class PM25Predictor:
         self.feature_columns = [
             'temperature', 'humidity', 'pressure', 'wind_speed', 
             'wind_direction', 'clouds', 'hour', 'day_of_week', 'month'
-        ]
+        ] + LAG_FEATURES
         self.metrics = {}
+        # Valoare de rezervă pentru features lag când istoricul PM2.5 lipsește
+        self.pm25_fallback = None
+
+    @staticmethod
+    def lag_features_at(pm25_history: pd.Series, target_time) -> Dict[str, float]:
+        """
+        Calculează features lag pentru o oră țintă, din istoricul PM2.5.
+
+        Args:
+            pm25_history: Serie PM2.5 indexată după timestamp (orar)
+            target_time: Ora pentru care se face predicția
+
+        Returns:
+            {'pm25_lag_24h': PM2.5 la t-24h,
+             'pm25_mean_prev_day': media PM2.5 în intervalul [t-47h, t-24h]}
+            (NaN dacă datele lipsesc)
+        """
+        target_time = pd.Timestamp(target_time)
+        lag_time = target_time - pd.Timedelta(hours=24)
+        window = pm25_history.loc[lag_time - pd.Timedelta(hours=23):lag_time]
+        return {
+            'pm25_lag_24h': float(pm25_history.get(lag_time, np.nan)),
+            'pm25_mean_prev_day': float(window.mean()) if len(window) else np.nan,
+        }
+
+    @staticmethod
+    def add_lag_features(df: pd.DataFrame) -> pd.DataFrame:
+        """Adaugă coloanele LAG_FEATURES unui DataFrame cu 'timestamp' și 'pm25'."""
+        df = df.copy()
+        history = df.drop_duplicates('timestamp').set_index('timestamp')['pm25'].sort_index()
+        # Grilă orară completă, ca deplasarea cu 24 de rânduri să însemne exact 24h
+        full_index = pd.date_range(history.index.min(), history.index.max(), freq='h')
+        hourly = history.reindex(full_index)
+        lag_24h = hourly.shift(24)
+        mean_prev_day = hourly.rolling(24, min_periods=18).mean().shift(24)
+        df['pm25_lag_24h'] = lag_24h.reindex(df['timestamp']).values
+        df['pm25_mean_prev_day'] = mean_prev_day.reindex(df['timestamp']).values
+        return df
         
     def prepare_features(self, df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray]:
         """
@@ -69,15 +112,20 @@ class PM25Predictor:
         
         df = pd.read_csv(data_path)
         print(f"📊 Date încărcate: {len(df)} înregistrări")
-        
-        # Elimină valori lipsă
-        df = df.dropna()
-        print(f"📊 Date valide: {len(df)} înregistrări\n")
-        
+
+        if 'timestamp' not in df.columns:
+            raise ValueError("Datele de antrenare trebuie să conțină coloana 'timestamp'")
+
         # Ordonează cronologic: datele sunt o serie de timp orară
-        if 'timestamp' in df.columns:
-            df['timestamp'] = pd.to_datetime(df['timestamp'])
-            df = df.sort_values('timestamp').reset_index(drop=True)
+        df['timestamp'] = pd.to_datetime(df['timestamp'])
+        df = df.sort_values('timestamp').reset_index(drop=True)
+
+        # Features din PM2.5 anterior (primele ~2 zile nu au istoric suficient)
+        df = self.add_lag_features(df)
+
+        # Elimină valori lipsă
+        df = df.dropna(subset=self.feature_columns + ['pm25'])
+        print(f"📊 Date valide: {len(df)} înregistrări\n")
 
         # Pregătește features
         X, y = self.prepare_features(df)
@@ -88,6 +136,7 @@ class PM25Predictor:
         split_idx = int(len(df) * 0.8)
         X_train, X_test = X[:split_idx], X[split_idx:]
         y_train, y_test = y[:split_idx], y[split_idx:]
+        self.pm25_fallback = float(np.mean(y_train))
 
         # Scaler-ul învață DOAR din setul de antrenare
         X_train = self.scaler.fit_transform(X_train)
@@ -142,11 +191,8 @@ class PM25Predictor:
             )
         }
 
-        if 'timestamp' in df.columns:
-            pm25_by_time = df.set_index('timestamp')['pm25']
-            pm25_by_time = pm25_by_time[~pm25_by_time.index.duplicated()]
-            test_times = df['timestamp'].iloc[split_idx:]
-            previous = pm25_by_time.reindex(test_times - pd.Timedelta(hours=24)).values
+        if 'pm25_lag_24h' in df.columns:
+            previous = df['pm25_lag_24h'].iloc[split_idx:].values.astype(float)
             mask = ~np.isnan(previous)
             if mask.sum() > 1:
                 baselines['persistence_24h'] = self._regression_metrics(
@@ -228,6 +274,7 @@ class PM25Predictor:
             'scaler': self.scaler,
             'feature_columns': self.feature_columns,
             'metrics': self.metrics,
+            'pm25_fallback': self.pm25_fallback,
             'trained_at': datetime.now().isoformat()
         }
         
@@ -250,6 +297,7 @@ class PM25Predictor:
         self.scaler = model_data['scaler']
         self.feature_columns = model_data['feature_columns']
         self.metrics = model_data.get('metrics', {})
+        self.pm25_fallback = model_data.get('pm25_fallback')
         
         print(f"✅ Model încărcat: {self.model_path}")
         
@@ -266,6 +314,14 @@ class PM25Predictor:
         if self.model is None:
             self.load_model()
         
+        # Dacă istoricul PM2.5 lipsește, features lag primesc media din antrenare
+        weather_data = dict(weather_data)
+        for col in LAG_FEATURES:
+            if col in self.feature_columns:
+                value = weather_data.get(col)
+                if value is None or pd.isna(value):
+                    weather_data[col] = self.pm25_fallback
+
         # Creează DataFrame cu features
         features = pd.DataFrame([weather_data])
         
@@ -280,13 +336,16 @@ class PM25Predictor:
         
         return max(0, prediction)  # PM2.5 nu poate fi negativ
     
-    def predict_next_24h(self, current_weather: Dict, weather_forecast: List[Dict] = None) -> pd.DataFrame:
+    def predict_next_24h(self, current_weather: Dict, weather_forecast: List[Dict] = None,
+                         recent_pm25: Optional[pd.DataFrame] = None) -> pd.DataFrame:
         """
         Prezice PM2.5 pentru următoarele 24 de ore.
         
         Args:
             current_weather: Date meteo curente
             weather_forecast: Listă cu prognoză meteo pentru 24h (opțional)
+            recent_pm25: DataFrame cu 'timestamp' și 'pm25' din ultimele ~3 zile
+                (opțional; fără el, features lag folosesc media din antrenare)
             
         Returns:
             DataFrame cu predicții orare
@@ -294,6 +353,15 @@ class PM25Predictor:
         if self.model is None:
             self.load_model()
         
+        pm25_history = None
+        if recent_pm25 is not None and not recent_pm25.empty:
+            pm25_history = (
+                recent_pm25.assign(timestamp=pd.to_datetime(recent_pm25['timestamp']))
+                .drop_duplicates('timestamp')
+                .set_index('timestamp')['pm25']
+                .sort_index()
+            )
+
         predictions = []
         current_time = datetime.now().replace(minute=0, second=0, microsecond=0)
 
@@ -314,6 +382,10 @@ class PM25Predictor:
             weather['hour'] = future_time.hour
             weather['day_of_week'] = future_time.weekday()
             weather['month'] = future_time.month
+
+            # Features din PM2.5 anterior (deja măsurat la momentul predicției)
+            if pm25_history is not None:
+                weather.update(self.lag_features_at(pm25_history, future_time))
             
             # Prezice PM2.5
             pm25_pred = self.predict(weather)

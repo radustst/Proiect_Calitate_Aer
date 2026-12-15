@@ -232,9 +232,17 @@ def main():
                         # Obține date meteo curente și prognoza meteo reală pe 24h
                         current_weather = collector.get_weather_data(datetime.now())
                         weather_forecast = collector.get_weather_forecast(hours=24)
+
+                        # PM2.5 real din ultimele zile (features lag ale modelului);
+                        # datele simulate de rezervă nu sunt folosite ca istoric
+                        recent_pm25 = collector.get_air_quality_data(days=3, include_weather=False)
+                        if collector.last_source != 'Open-Meteo (CAMS)':
+                            recent_pm25 = None
                         
                         # Generează predicții
-                        predictions_df = predictor.predict_next_24h(current_weather, weather_forecast)
+                        predictions_df = predictor.predict_next_24h(
+                            current_weather, weather_forecast, recent_pm25=recent_pm25
+                        )
                         
                         # Salvează în session state
                         st.session_state['predictions'] = predictions_df

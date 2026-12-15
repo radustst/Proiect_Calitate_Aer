@@ -38,7 +38,7 @@ Aplicația rulează online, fără instalare: apăsați „🚀 Generează Predi
 Web app that forecasts **PM2.5 air pollution for the next 24 hours** for any city. It pulls real hourly air-quality data (Copernicus CAMS via Open-Meteo) and real weather forecasts, trains a **Random Forest** regressor on ~90 days of history, and shows the forecast in an interactive Streamlit dashboard.
 
 - **Data pipeline:** Open-Meteo Air Quality, Weather and Geocoding APIs (no API keys needed), with an offline fallback
-- **Model:** Random Forest on 9 weather and time features, evaluated with a **chronological train/test split** (no shuffling of time-series data) and compared against simple baselines (training mean, 24-hour persistence)
+- **Model:** Random Forest on 9 weather and time features plus 2 features from past PM2.5 values (same hour yesterday, previous-day average), all known at prediction time, evaluated with a **chronological train/test split** (no shuffling of time-series data) and compared against simple baselines (training mean, 24-hour persistence)
 - **Engineering:** pytest test suite, GitHub Actions CI on Python 3.10–3.12, CodeQL, Docker
 - **Team project** of three students: data collection (Antonio Berciu), ML model, testing & docs (Radu Munteanu), dashboard (Silviu Roman); see [Team](#-echipa)
 
@@ -55,7 +55,7 @@ Să ofere informații precise despre calitatea aerului pentru a ajuta cetățeni
 ### 🔬 Metodologie
 
 - **Colectare Date**: Date PM2.5 reale din Open-Meteo Air Quality API (Copernicus CAMS) și date meteo reale din Open-Meteo
-- **Model ML**: Random Forest Regressor cu 9 features
+- **Model ML**: Random Forest Regressor cu 11 features (meteo, timp și PM2.5 din ziua anterioară)
 - **Predicție**: Forecast pentru următoarele 24 de ore
 - **Vizualizare**: Dashboard interactiv Streamlit cu grafice Plotly
 
@@ -265,7 +265,7 @@ Proiect_Calitate_Aer/
 |--------|---------|
 | **Algoritm** | Random Forest Regressor |
 | **Estimatori** | 100 arbori de decizie |
-| **Features (9)** | temperatură, umiditate, presiune, viteză vânt, direcție vânt, nebulozitate, ora zilei, zi săptămână, lună |
+| **Features (11)** | temperatură, umiditate, presiune, viteză vânt, direcție vânt, nebulozitate, ora zilei, zi săptămână, lună, PM2.5 cu 24h în urmă, media PM2.5 din ziua anterioară |
 | **Target** | PM2.5 (μg/m³) |
 | **Validare** | Împărțire cronologică: primele 80% din ore pentru antrenare, ultimele 20% pentru testare |
 | **Metrici** | RMSE, MAE, R² Score |
