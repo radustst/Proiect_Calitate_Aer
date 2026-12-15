@@ -33,6 +33,17 @@ Aplicația rulează online, fără instalare: apăsați „🚀 Generează Predi
 
 ---
 
+## 🇬🇧 In English
+
+Web app that forecasts **PM2.5 air pollution for the next 24 hours** for any city. It pulls real hourly air-quality data (Copernicus CAMS via Open-Meteo) and real weather forecasts, trains a **Random Forest** regressor on ~90 days of history, and shows the forecast in an interactive Streamlit dashboard.
+
+- **Data pipeline:** Open-Meteo Air Quality, Weather and Geocoding APIs (no API keys needed), with an offline fallback
+- **Model:** Random Forest on 9 weather and time features, evaluated with a **chronological train/test split** (no shuffling of time-series data) and compared against simple baselines (training mean, 24-hour persistence)
+- **Engineering:** pytest test suite, GitHub Actions CI on Python 3.10–3.12, CodeQL, Docker
+- **Team project** of three students: data collection (Antonio Berciu), ML model, testing & docs (Radu Munteanu), dashboard (Silviu Roman); see [Team](#-echipa)
+
+---
+
 ## 📋 Despre Proiect
 
 Aplicație web interactivă pentru **predicția nivelului PM2.5** (particule fine în aer) în următoarele 24 de ore, utilizând algoritmi de machine learning și date reale de la Open-Meteo Air Quality API (Copernicus CAMS) și Open-Meteo Weather API.
@@ -60,10 +71,11 @@ Să ofere informații precise despre calitatea aerului pentru a ajuta cetățeni
 - ✅ Analiză date istorice și statistici
 
 ### 🤖 Model Machine Learning
-- ✅ Random Forest Regressor cu performanță ridicată
-- ✅ Evaluare model (RMSE, MAE, R²)
+- ✅ Random Forest Regressor antrenat pe date orare reale
+- ✅ Evaluare model (RMSE, MAE, R²) cu împărțire cronologică train/test
+- ✅ Comparație cu baseline-uri simple (media din antrenare, persistență 24h)
 - ✅ Feature importance analysis
-- ✅ Predicții precise bazate pe date meteo
+- ✅ Predicții bazate pe prognoza meteo reală
 
 ### 📈 Analiză și Raportare
 - ✅ Corelație PM2.5 cu factori meteo
@@ -79,7 +91,7 @@ Să ofere informații precise despre calitatea aerului pentru a ajuta cetățeni
 
 | Categorie | Tehnologii |
 |-----------|-----------|
-| **Backend** | Python 3.8+, pandas, NumPy |
+| **Backend** | Python 3.10+, pandas, NumPy |
 | **Machine Learning** | scikit-learn, Random Forest |
 | **Frontend** | Streamlit, Plotly |
 | **APIs** | Open-Meteo Air Quality (CAMS), Open-Meteo Weather, Open-Meteo Geocoding |
@@ -93,7 +105,7 @@ Să ofere informații precise despre calitatea aerului pentru a ajuta cetățeni
 
 ### Cerințe Sistem
 
-- Python 3.8 sau mai recent
+- Python 3.10 sau mai recent
 - pip (Python package manager)
 - Git
 
@@ -102,7 +114,7 @@ Să ofere informații precise despre calitatea aerului pentru a ajuta cetățeni
 #### 1️⃣ Clonare Repository
 
 ```bash
-git clone https://github.com/your-username/Proiect_Calitate_Aer.git
+git clone https://github.com/radustst/Proiect_Calitate_Aer.git
 cd Proiect_Calitate_Aer
 ```
 
@@ -255,9 +267,10 @@ Proiect_Calitate_Aer/
 | **Estimatori** | 100 arbori de decizie |
 | **Features (9)** | temperatură, umiditate, presiune, viteză vânt, direcție vânt, nebulozitate, ora zilei, zi săptămână, lună |
 | **Target** | PM2.5 (μg/m³) |
-| **Validare** | Train/Test Split (80/20) |
+| **Validare** | Împărțire cronologică: primele 80% din ore pentru antrenare, ultimele 20% pentru testare |
 | **Metrici** | RMSE, MAE, R² Score |
-| **Performanță** | R² > 0.85 (pe date simulate) |
+| **Baseline-uri** | Media PM2.5 din antrenare și persistență 24h (aceeași oră, ziua anterioară) |
+| **Rezultate** | Generate la fiecare antrenare în `models/pm25_model_metrics.json` |
 
 </div>
 

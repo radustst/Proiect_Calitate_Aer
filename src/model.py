@@ -11,7 +11,6 @@ Funcționalități:
 
 import pandas as pd
 import numpy as np
-from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
 from sklearn.preprocessing import StandardScaler
@@ -75,17 +74,28 @@ class PM25Predictor:
         df = df.dropna()
         print(f"📊 Date valide: {len(df)} înregistrări\n")
         
+        # Ordonează cronologic: datele sunt o serie de timp orară
+        if 'timestamp' in df.columns:
+            df['timestamp'] = pd.to_datetime(df['timestamp'])
+            df = df.sort_values('timestamp').reset_index(drop=True)
+
         # Pregătește features
         X, y = self.prepare_features(df)
-        
-        # Normalizează features
-        X_scaled = self.scaler.fit_transform(X)
-        
-        # Împarte în train/test
-        X_train, X_test, y_train, y_test = train_test_split(
-            X_scaled, y, test_size=0.2, random_state=42
-        )
-        
+
+        # Împărțire CRONOLOGICĂ train/test (primele 80% din ore / ultimele 20%).
+        # O împărțire aleatorie ar pune ore vecine în ambele seturi, iar scorul
+        # de test ar fi umflat artificial (data leakage).
+        split_idx = int(len(df) * 0.8)
+        X_train, X_test = X[:split_idx], X[split_idx:]
+        y_train, y_test = y[:split_idx], y[split_idx:]
+
+        # Scaler-ul învață DOAR din setul de antrenare
+        X_train = self.scaler.fit_transform(X_train)
+        X_test = self.scaler.transform(X_test)
+
+        # Baseline-uri: un model util trebuie să fie mai bun decât acestea
+        baselines = self._compute_baselines(df, y_train, y_test, split_idx)
+
         print(f"📚 Set antrenare: {len(X_train)} înregistrări")
         print(f"🧪 Set testare: {len(X_test)} înregistrări\n")
         
@@ -104,13 +114,49 @@ class PM25Predictor:
         print("✅ Antrenare finalizată!\n")
         
         # Evaluează modelul
-        self._evaluate_model(X_train, y_train, X_test, y_test)
+        self._evaluate_model(X_train, y_train, X_test, y_test, baselines)
         
         # Salvează modelul
         self.save_model()
         
-    def _evaluate_model(self, X_train, y_train, X_test, y_test):
-        """Evaluează performanța modelului."""
+    @staticmethod
+    def _regression_metrics(y_true, y_pred) -> Dict:
+        """RMSE, MAE și R² pentru o pereche (valori reale, predicții)."""
+        return {
+            'rmse': float(np.sqrt(mean_squared_error(y_true, y_pred))),
+            'mae': float(mean_absolute_error(y_true, y_pred)),
+            'r2': float(r2_score(y_true, y_pred)),
+        }
+
+    def _compute_baselines(self, df: pd.DataFrame, y_train, y_test, split_idx: int) -> Dict:
+        """
+        Calculează predictori de referință simpli pe setul de test.
+
+        - mean_train: prezice mereu media PM2.5 din setul de antrenare
+        - persistence_24h: PM2.5 peste 24h = PM2.5 de acum (aceeași oră, ieri).
+          Este referința naturală, pentru că aplicația prezice 24h înainte.
+        """
+        baselines = {
+            'mean_train': self._regression_metrics(
+                y_test, np.full(len(y_test), float(np.mean(y_train)))
+            )
+        }
+
+        if 'timestamp' in df.columns:
+            pm25_by_time = df.set_index('timestamp')['pm25']
+            pm25_by_time = pm25_by_time[~pm25_by_time.index.duplicated()]
+            test_times = df['timestamp'].iloc[split_idx:]
+            previous = pm25_by_time.reindex(test_times - pd.Timedelta(hours=24)).values
+            mask = ~np.isnan(previous)
+            if mask.sum() > 1:
+                baselines['persistence_24h'] = self._regression_metrics(
+                    y_test[mask], previous[mask]
+                )
+
+        return baselines
+
+    def _evaluate_model(self, X_train, y_train, X_test, y_test, baselines: Dict = None):
+        """Evaluează performanța modelului și o compară cu baseline-urile."""
         print("📊 Evaluare model...\n")
         
         # Predicții
@@ -138,7 +184,9 @@ class PM25Predictor:
                 'rmse': float(test_rmse),
                 'mae': float(test_mae),
                 'r2': float(test_r2)
-            }
+            },
+            'split': 'chronological_80_20',
+            'baselines': baselines or {}
         }
         
         # Afișează rezultate
@@ -151,6 +199,13 @@ class PM25Predictor:
         print(f"   RMSE: {test_rmse:.2f} μg/m³")
         print(f"   MAE:  {test_mae:.2f} μg/m³")
         print(f"   R²:   {test_r2:.4f}\n")
+
+        if baselines:
+            print("📏 Comparație cu baseline-uri (set testare):")
+            print(f"   {'Random Forest':18s} RMSE {test_rmse:6.2f}  MAE {test_mae:6.2f}")
+            for name, m in baselines.items():
+                print(f"   {name:18s} RMSE {m['rmse']:6.2f}  MAE {m['mae']:6.2f}")
+            print()
         
         # Feature importance
         feature_importance = pd.DataFrame({

@@ -112,5 +112,39 @@ class TestPM25Predictor:
         assert varied_weather['temperature'] != base_weather['temperature']
 
 
+    def test_train_uses_chronological_split_and_baselines(self, tmp_path):
+        """Antrenarea folosește split cronologic și raportează baseline-uri."""
+        rng = np.random.default_rng(0)
+        timestamps = pd.date_range('2026-01-01', periods=24 * 20, freq='h')
+        hours = timestamps.hour.values
+        df = pd.DataFrame({
+            'timestamp': timestamps,
+            'temperature': 10 + 5 * np.sin(2 * np.pi * hours / 24) + rng.normal(0, 1, len(timestamps)),
+            'humidity': rng.uniform(40, 90, len(timestamps)),
+            'pressure': rng.normal(1013, 3, len(timestamps)),
+            'wind_speed': rng.uniform(0, 8, len(timestamps)),
+            'wind_direction': rng.uniform(0, 360, len(timestamps)),
+            'clouds': rng.uniform(0, 100, len(timestamps)),
+            'hour': hours,
+            'day_of_week': timestamps.dayofweek.values,
+            'month': timestamps.month.values,
+        })
+        df['pm25'] = 30 - 2 * df['wind_speed'] + rng.normal(0, 2, len(df))
+        # Rândurile sunt amestecate intenționat: train() trebuie să le reordoneze
+        data_path = tmp_path / 'training_data.csv'
+        df.sample(frac=1, random_state=1).to_csv(data_path, index=False)
+
+        predictor = PM25Predictor(model_path=str(tmp_path / 'model.joblib'))
+        predictor.train(data_path=str(data_path))
+
+        metrics = predictor.metrics
+        assert metrics['split'] == 'chronological_80_20'
+        assert 'mean_train' in metrics['baselines']
+        assert 'persistence_24h' in metrics['baselines']
+        # Pe aceste date sintetice, modelul trebuie să bată media constantă
+        assert metrics['test']['rmse'] < metrics['baselines']['mean_train']['rmse']
+        assert (tmp_path / 'model_metrics.json').exists()
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
